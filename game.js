@@ -182,6 +182,14 @@ function resize(){if(document.activeElement===$('nick')&&VW>1)return;app.classLi
 addEventListener('resize',resize);$('nick').addEventListener('blur',()=>setTimeout(resize,300));resize();
 let viewShift=0;function shiftView(dt){const want=app.classList.contains('panel')?Math.min(VW*.5,470)/2:0;viewShift+=(want-viewShift)*(1-Math.exp(-6*dt));cam.setViewOffset(VW,VH,viewShift,0,VW,VH)} // keep the action beside the menu, not under it
 
+/* no zooming: iPhones ignore user-scalable=no, so stop the gestures themselves */
+const stop=e=>{if(e.cancelable)e.preventDefault()},hard={passive:false,capture:true};
+for(const n of ['gesturestart','gesturechange','gestureend','dblclick'])document.addEventListener(n,stop,hard);
+document.addEventListener('touchstart',e=>{if(e.touches.length>1)stop(e)},hard);
+document.addEventListener('touchmove',e=>{if(e.touches.length>1||e.target!==$('nick'))stop(e)},hard);
+let tapAt=0;document.addEventListener('touchend',e=>{const t=performance.now();if(t-tapAt<350&&!e.target.closest('button,input'))stop(e);tapAt=t},hard);
+document.addEventListener('wheel',e=>{if(e.ctrlKey)stop(e)},hard);
+
 /* ================= buttons ================= */
 const held=new Map(),keys={},KEY={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ArrowUp:'g',KeyW:'g',ArrowDown:'b',KeyS:'b',Space:'i'};
 const pad=(e,down)=>{const b=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('#pads button'),k=b?.dataset.k,o=held.get(e.pointerId);if(!down&&o===undefined)return;if(k!==o&&k==='i'&&me)fire(me);held.set(e.pointerId,k||null);lit()};
