@@ -159,9 +159,9 @@ function drawCars(dt,now){
 /* camera: one shared view for everybody, steered by whoever is in front */
 let focus=null,camDir=null;
 function camera(dt,now){
-  if(!T)return;const w=innerWidth,h=innerHeight,tall=h>w,S=T.S;let p,th,dist=tall?31:27,hgt=tall?27:20,ahead=tall?9:12,snap=!focus;
-  if(G.phase==='lobby'){const a=now/5000,c=S[18];cam.position.set(c.x+Math.sin(a)*24,15,c.z+Math.cos(a)*24);cam.lookAt(c.x,tall?-7:-2,c.z);focus=null;sun.target.position.set(c.x,0,c.z);sun.position.set(c.x+30,60,c.z-20);return}
-  if(G.phase==='draft'||G.phase==='podium'&&!cars.some(c=>c&&!c.fell)){const e=ghost?.end||T.end,last=S[Math.max(0,S.length-22)];p=[(e.x+last.x)/2,(e.y+last.y)/2,(e.z+last.z)/2];th=last.th;dist=tall?56:44;hgt=tall?48:34;ahead=tall?-14:-6}
+  if(!T)return;const S=T.S;let p,th,dist=22,hgt=16.5,ahead=10,snap=!focus;
+  if(G.phase==='lobby'){const a=now/5000,c=S[18];cam.position.set(c.x+Math.sin(a)*24,15,c.z+Math.cos(a)*24);cam.lookAt(c.x,0,c.z);focus=null;sun.target.position.set(c.x,0,c.z);sun.position.set(c.x+30,60,c.z-20);return}
+  if(G.phase==='draft'||G.phase==='podium'&&!cars.some(c=>c&&!c.fell)){const e=ghost?.end||T.end,last=S[Math.max(0,S.length-22)];p=[(e.x+last.x)/2,(e.y+last.y)/2,(e.z+last.z)/2];th=last.th;dist=46;hgt=38;ahead=0}
   else{const goal=goalOf(),live=cars.filter(c=>c&&(c.p.st!=='dead')&&c.fell!==2&&c.run===G.run);let s=live.length?Math.max(...live.map(c=>Math.min(c.rail>=0?c.rail:c.i+(c.along||0),goal+14))):focusS;
     focusS=s;const q=clamp(s-9,0,S.length-1),F=frameAt(S,q);p=F.p.slice();if(S[q|0].loop!==undefined)p[1]=lerp(p[1],S[q|0].y,.5);let sx=0,sz=0;for(let k=-14;k<=22;k+=4){const o=S[clamp(Math.round(s+k),0,S.length-1)];sx+=Math.sin(o.th);sz+=Math.cos(o.th)}th=Math.atan2(sx,sz)}
   if(snap){focus=p.slice();camDir=th}
@@ -175,8 +175,10 @@ function camera(dt,now){
   for(const c of toys){const [dx,dz]=lay(c,230);c.position.set(x+(dx<0?-32:32)+dx*.7,T.minY+c.off[1],z+dz);c.rotation.y+=dt*.2}
 }
 let focusS=0;const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
-function resize(){const w=innerWidth,h=innerHeight;ren.setPixelRatio(Math.min(devicePixelRatio||1,window.LOWRES||1.75));ren.setSize(w,h,false);cam.aspect=w/h;cam.fov=h>w?60:50;cam.updateProjectionMatrix()}
-addEventListener('resize',resize);resize();
+const app=$('app');let VW=1,VH=1;
+function resize(){if(document.activeElement===$('nick')&&VW>1)return;app.classList.toggle('turned',innerHeight>innerWidth);const w=VW=app.clientWidth,h=VH=app.clientHeight;ren.setPixelRatio(Math.min(devicePixelRatio||1,window.LOWRES||1.75));ren.setSize(w,h,false);cam.aspect=w/h;cam.fov=50;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);$('nick').addEventListener('blur',()=>setTimeout(resize,300));resize();
+let viewShift=0;function shiftView(dt){const want=app.classList.contains('panel')?Math.min(VW*.5,470)/2:0;viewShift+=(want-viewShift)*(1-Math.exp(-6*dt));cam.setViewOffset(VW,VH,viewShift,0,VW,VH)} // keep the action beside the menu, not under it
 
 /* ================= buttons ================= */
 const held=new Map(),keys={},KEY={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ArrowUp:'g',KeyW:'g',ArrowDown:'b',KeyS:'b',Space:'i'};
@@ -207,7 +209,7 @@ function draftUI(){
   if(gk!==ghostKey){ghostKey=gk;if(ghost){scene.remove(ghost.g);dispose(ghost.g);ghost=null}if(gk){const t=makeSamples([...G.track,[G.pot[sel.i],sel.surf,sel.flip]]);ghost={g:buildPiece(t,G.track.length),end:t.end};scene.add(ghost.g)}}
   if(ghost)ghost.g.position.y=calm?0:.5+Math.sin(performance.now()/200)*.5;
   if(G.phase!=='draft')return;const p=picker();
-  put($('turn'),(my?'Your turn! Pick a piece and a road style':(p?.name||'…')+' is picking')+', '+Math.ceil(G.t/1000)+' s');
+  put($('turn'),(my?'Your turn! Pick a piece and style':(p?.name||'…')+' is picking')+', '+Math.ceil(G.t/1000)+' s');
   $('pot').querySelectorAll('button').forEach((b,i)=>{b.classList.toggle('sel',my&&i===sel.i);b.disabled=!my});$('styles').querySelectorAll('button').forEach(b=>{b.classList.toggle('sel',my&&b.dataset.s===sel.surf);b.disabled=!my});$('flip').disabled=!my;if(!my)$('place').disabled=true;
 }
 let lastPhase='',lastSec=0,uiAt=0;
@@ -221,7 +223,7 @@ function ui(now){
   if(ph==='count'&&sec!==lastSec&&sec<=3&&sec>0){lastSec=sec;say(''+sec,G.final?'Grand final: the whole track, double points':'',1100);noise(400,.2,400,'square')}
   if(now>bigT&&$('big').textContent&&net.role!=='wait')$('big').textContent='';
   draftUI();if(now<uiAt)return;uiAt=now+120;
-  const racing=ph==='race'||ph==='count',inRace=racing&&me&&me.p.st==='race'&&!me.fell;$('lobby').hidden=!(ph==='lobby'||ph==='podium');document.querySelector('h1').hidden=ph==='podium';$('draft').hidden=ph!=='draft';$('pads').hidden=!inRace;
+  const racing=ph==='race'||ph==='count',inRace=racing&&me&&me.p.st==='race'&&!me.fell;$('lobby').hidden=!(ph==='lobby'||ph==='podium');document.querySelector('h1').hidden=ph!=='lobby';app.classList.toggle('panel',['lobby','podium','draft'].includes(ph));$('draft').hidden=ph!=='draft';$('pads').hidden=!inRace;
   if(!inRace&&held.size)held.clear();
   const it=$('item');it.classList.toggle('none',!me?.item);put(it.firstChild,ITEMS[me?.item||0]);
   $('warn').hidden=!(inRace&&ph==='race'&&focusS-me.i>DIE*.55);
@@ -249,6 +251,6 @@ function frame(){const now=performance.now(),dt=Math.min(.1,(now-last)/1000);las
   for(const g of world.drop)g.position.y+=(0-g.position.y)*(1-Math.exp(-7*dt));
   moveHazards(T,time);drawCars(dt,now);
   for(const p of parts)if(p.visible){p.life-=dt;p.v[1]-=22*dt;p.position.x+=p.v[0]*dt;p.position.y+=p.v[1]*dt;p.position.z+=p.v[2]*dt;p.rotation.x+=dt*9;p.scale.setScalar(Math.max(.01,p.life));if(p.life<=0)p.visible=false}
-  camera(dt,now);if(eng){const on=G.phase==='race'&&me&&me.p.st==='race'&&!me.fell;eng.o.frequency.setTargetAtTime(55+Math.abs(me?.v||0)*5,ac.currentTime,.05);eng.g.gain.setTargetAtTime(on?.035:0,ac.currentTime,.1)}
+  camera(dt,now);shiftView(dt);if(eng){const on=G.phase==='race'&&me&&me.p.st==='race'&&!me.fell;eng.o.frequency.setTargetAtTime(55+Math.abs(me?.v||0)*5,ac.currentTime,.05);eng.g.gain.setTargetAtTime(on?.035:0,ac.currentTime,.1)}
   ui(now);ren.render(scene,cam);requestAnimationFrame(frame)}
 findGame();requestAnimationFrame(frame);
