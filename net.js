@@ -1,6 +1,7 @@
 // Phones talk to each other directly (WebRTC). The first one to open the link hosts; if it leaves, another takes over.
 const hash=s=>{let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h.toString(36)};
-const ROOM='shoveroad-'+hash(location.host+location.pathname.replace(/index\.html$/,''))+'-'+(location.hash.slice(1).replace(/[^a-z0-9]/gi,'')||'main')+'-',SLOTS=3;
+// the version is part of the room name: phones on different versions never meet
+const ROOM='shoveroad-'+hash(location.host+location.pathname.replace(/index\.html$/,''))+'-'+(location.hash.slice(1).replace(/[^a-z0-9]/gi,'')||'main')+'-v5-',SLOTS=3;
 const net={role:'wait',peer:null,conn:null,conns:new Map(),online:false,last:0,slot:-1,tries:0,
   send(m){if(this.role==='host')onMessage(m,UID);else if(this.conn?.open)this.conn.send(m)},
   cast(m,not){for(const [id,c] of this.conns)if(id!==not&&c.open)c.send(m)},
