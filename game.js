@@ -1,11 +1,13 @@
-const $=i=>document.getElementById(i),MAXP=6,LEGS=5,PICKS=5,DIE=46,PTS=[10,7,5,3,2,1];
+const $=i=>document.getElementById(i),MAXP=6,LEGS=5,PICKS=5,DIE=46,CP_PTS=10;
 const safe=f=>{try{return f()}catch{}},clean=s=>String(s??'').replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu,'').trim().slice(0,12);
 const UID=safe(()=>sessionStorage.uid)||Math.random().toString(36).slice(2,12);safe(()=>sessionStorage.uid=UID);
 let nick=clean(safe(()=>localStorage.shoveName))||'Player '+(10+Math.random()*89|0),hostId=null;
 const BOTN=['Rusty','Turbo Tina','Bolt','Dozer','Zippy','Clunk'];
 // G is the shared game. Only the host changes it; everyone else gets copies.
-let G={phase:'lobby',t:0,players:[],track:[['cp','classic',0]],leg:0,from:0,run:0,order:[],pot:[],turn:0,n:0,final:0};
+let G={phase:'lobby',t:0,players:[],track:[['cp','classic',0]],leg:0,from:0,run:0,order:[],pot:[],turn:0,n:0};
 let T=null,time=0,cars=[],shots=[],taken={},me=null;
+// a car's data only counts for the life it belongs to: this race plus how often the player has respawned
+const runId=p=>G.run*1000+(p.rvn||0);
 const mineP=()=>G.players.find(p=>p.id===UID),shuffle=a=>{for(let i=a.length;i>1;){const j=Math.random()*i--|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 
 /* ================= host: rules of the match ================= */
@@ -13,7 +15,7 @@ let dirty=true,castAt=0,snapAt=0,doneN=0,deadN=0,lead=0,firstDone=0,cpAt=0,ev=0;
 const touch=()=>{dirty=true};
 function becomeHost(){net.role='host';hostId=UID;net.last=0;const mid=G.players.length>0;
   for(const p of G.players)p.off=!p.bot&&p.id!==UID;join(UID,nick);
-  if(mid&&['race','count'].includes(G.phase))startRun(7000);else if(G.phase==='draft')G.t=15000;touch()}
+  if(mid&&['race','count'].includes(G.phase)){for(const p of G.players)p.pts-=p.gain||0;startRun(7000)}else if(G.phase==='draft')G.t=15000;touch()}
 function join(id,name){let p=G.players.find(p=>p.id===id);if(p){p.off=0;p.name=clean(name)||p.name;return}
   if(G.players.length>=MAXP){const b=G.players.findIndex(p=>p.bot);if(b<0)return;G.players.splice(b,1)}
   const slot=[0,1,2,3,4,5].find(s=>!G.players.some(p=>p.slot===s));G.players.push({id,name:clean(name)||'Player',slot,pts:0,st:'wait',rank:99,rv:0});}
@@ -23,7 +25,7 @@ function startMatch(){
   G.players=G.players.filter(p=>!p.bot&&!p.off);const humans=G.players.length;
   if(humans<2)for(let k=0;k<3;k++){const slot=[0,1,2,3,4,5].find(s=>!G.players.some(p=>p.slot===s));G.players.push({id:'~'+slot,bot:1,name:BOTN[slot],slot,pts:0,rv:0})}
   for(const p of G.players)Object.assign(p,{pts:0,st:'wait',rank:Math.random(),gain:0});
-  Object.assign(G,{track:[['cp','classic',0]],leg:0,from:0,final:0});startDraft()}
+  Object.assign(G,{track:[['cp','classic',0]],leg:0,from:0});startDraft()}
 function startDraft(){G.leg++;G.phase='draft';G.order=G.players.filter(p=>!p.off).sort((a,b)=>a.rank-b.rank).map(p=>p.id);G.turn=0;G.picks=Math.max(PICKS,G.order.length);
   const bag=shuffle(SHAPES.slice()),must=['loop','jump'].filter(()=>Math.random()<.5);G.pot=[...new Set([...must,...bag])].slice(0,8);shuffle(G.pot);
   while(G.pot.length<8)G.pot.push('straight');G.from=G.track.length-1;turnTime()}
@@ -32,27 +34,26 @@ function turnTime(){const p=picker();G.t=p?.bot?1100:p?.off?300:15000;touch()}
 function pick(i,surf,flip){const shape=G.pot[i];if(!shape||!SURF[surf])return;flip=flip?1:0;if(!flipOk(G.track,shape,flip))flip=1-flip;
   G.track.push([shape,surf,flip]);G.pot.splice(i,1);G.turn++;
   if(G.turn>=G.picks){G.track.push(['cp','classic',0]);startRun(3800)}else turnTime()}
-function startRun(ms,final){if(final!==undefined)G.final=final;G.run++;G.phase='count';G.t=ms;time=-ms/1000;doneN=deadN=firstDone=cpAt=0;lead=0;taken={};
-  for(const p of G.players){p.st=p.off?'dead':'race';p.rank=99;p.gain=0;p.rv=0}touch()}
+const revived={};
+function startRun(ms){G.run++;G.phase='count';G.t=ms;time=-ms/1000;doneN=deadN=firstDone=cpAt=0;lead=0;taken={};
+  for(const p of G.players){p.st=p.off?'dead':'race';p.rank=99;p.gain=0;p.rv=0;p.rvn=0;p.cp=0;delete revived[p.id]}touch()}
 function kill(p,why){if(p.st!=='race')return;p.st='dead';p.rank=50-deadN++;cast({m:'ev',e:'dead',slot:p.slot,why});touch()}
 function finish(p){if(p.st!=='race')return;p.st='done';p.rank=++doneN;if(!firstDone)firstDone=time;touch()}
-function endRun(){const mul=G.final?2:1;for(const p of G.players){p.gain=p.st==='done'?(PTS[p.rank-1]||1)*mul:0;p.pts+=p.gain}
-  G.phase=G.final?'podium':'result';G.t=G.final?0:4500;touch()}
-const goalOf=()=>T.cps.at(-1),runCps=()=>G.final?T.cps:T.cps.slice(-2);
+function endRun(){const last=G.leg>=LEGS;G.phase=last?'podium':'result';G.t=last?0:4500;touch()}
+const goalOf=()=>T.cps.at(-1),startS=()=>T.cps[0];
 function hostStep(dt,now){
   if(G.t>0)G.t=Math.max(0,G.t-dt*1000);
   const gone=G.players.filter(p=>p.off&&!p.bot&&now-(p.offT||now)>25000);if(gone.length){G.players=G.players.filter(p=>!gone.includes(p));if(G.phase==='draft'){const cur=G.order[G.turn%G.order.length];G.order=G.order.filter(id=>G.players.some(p=>p.id===id));if(cur){const i=G.order.indexOf(cur);while(G.order.length&&i>=0&&G.turn%G.order.length!==i&&G.turn<G.picks-1)G.turn++}turnTime()}touch()}
   if(G.phase==='draft'&&!G.t){const i=Math.random()*G.pot.length|0,s=picker()?.bot?['classic','classic','ice','mud','turbo'][Math.random()*5|0]:'classic';pick(i,s,Math.random()<.5?1:0)}
   else if(G.phase==='count'&&!G.t){G.phase='race';time=0;touch()}
-  else if(G.phase==='result'&&!G.t){G.leg>=LEGS?startRun(5000,1):startDraft()}
+  else if(G.phase==='result'&&!G.t){startDraft()}
   else if(G.phase==='race'&&T){
-    const goal=goalOf(),run=G.players.filter(p=>p.st==='race'),pos=p=>{const c=cars[p.slot];return c&&c.run===G.run?c.i:null};
-    for(const p of run){const c=cars[p.slot],s=pos(p);if(s===null){if(time>6)kill(p,'left');continue}if(c.fell)kill(p,c.flat?'squash':'fall');else if(s>=goal)finish(p);lead=Math.max(lead,Math.min(s,goal))}
+    const goal=goalOf(),run=G.players.filter(p=>p.st==='race'),pos=p=>{const c=cars[p.slot];return c&&c.run===runId(p)?c.i:null};
+    for(const p of run){const c=cars[p.slot],s=pos(p);if(s===null){if(time>(revived[p.id]??0)+6)kill(p,'left');continue}if(c.fell)kill(p,c.flat?'squash':'fall');else{while(p.cp+1<T.cps.length&&s>=T.cps[p.cp+1]){p.cp++;p.pts+=CP_PTS;p.gain+=CP_PTS;cast({m:'ev',e:'cp',slot:p.slot,n:p.cp});touch()}if(s>=goal)finish(p)}lead=Math.max(lead,Math.min(s,goal))}
     for(const p of run)if(p.st==='race'&&pos(p)!==null&&lead-pos(p)>DIE)kill(p,'behind');
-    if(G.final){const cps=T.cps;while(cpAt+1<cps.length-1&&lead>=cps[cpAt+1]){cpAt++;for(const p of G.players)if(p.st==='dead'&&!p.off){p.st='race';p.rank=99;p.rv=cps[cpAt];p.rvn=(p.rvn||0)+1;const c=cars[p.slot];if(c)c.run=-1}touch()}}
-    const still=G.players.filter(p=>p.st==='race');
-    if(still.length===1&&!doneN&&G.players.length>1&&time>1&&!(G.final&&cpAt<T.cps.length-2&&G.players.some(p=>p.st==='dead'&&!p.off)))finish(still[0]);
-    if(!G.players.some(p=>p.st==='race')||firstDone&&time-firstDone>9||time>(G.final?240:80)){for(const p of G.players.filter(p=>p.st==='race').sort((a,b)=>(pos(b)||0)-(pos(a)||0)))finish(p);endRun()}
+    // the first car through a checkpoint brings everybody who died back, right there
+    while(cpAt+1<T.cps.length-1&&lead>=T.cps[cpAt+1]){cpAt++;for(const p of G.players)if(['dead','wait'].includes(p.st)&&!p.off){p.st='race';p.rank=99;p.cp=cpAt;p.rv=T.cps[cpAt];p.rvn=(p.rvn||0)+1;revived[p.id]=time}touch()}
+    if(!G.players.some(p=>p.st==='race')||firstDone&&time-firstDone>9||time>40+50*G.leg){for(const p of G.players.filter(p=>p.st==='race').sort((a,b)=>(pos(b)||0)-(pos(a)||0)))finish(p);endRun()}
   }
   if(dirty||now>castAt){dirty=false;castAt=now+1000;net.cast({m:'g',g:G,h:UID,time})}
   if(now>snapAt&&['race','count'].includes(G.phase)){snapAt=now+50;net.cast({m:'s',time,c:cars.filter(Boolean).map(packCar)})}
@@ -93,11 +94,11 @@ function syncCars(){
     c.ctl=ctl;c.p=p}
   me=cars.find(c=>c?.ctl==='me')||null;
   if(!T||!T.cps.length)return;
-  const place=(c,s0)=>{const k=[...G.players].sort((a,b)=>a.slot-b.slot).findIndex(p=>p.slot===c.slot);putCar(c,T,s0+13-Math.floor(k/2)*5,k%2?2.6:-2.6,G.run);c.fallT=0;c.flat=0;c.air=0;c.enter=undefined};
+  const place=(c,s0)=>{const k=[...G.players].sort((a,b)=>a.slot-b.slot).findIndex(p=>p.slot===c.slot);putCar(c,T,s0+13-Math.floor(k/2)*5,k%2?2.6:-2.6,runId(c.p));c.fallT=0;c.flat=0;c.air=0;c.enter=undefined};
   const key=G.phase==='lobby'?'lobby'+G.players.length:G.run+'';
   if(key!==runSeen){runSeen=key;shots.forEach(s=>scene.remove(s.m));shots=[];taken={};rvSeen={};focus=null;
-    const s0=G.phase==='lobby'?8:runCps()[0];if(G.phase==='lobby'||G.phase==='count'||G.phase==='race')for(const c of cars)if(c){if(c.ctl||c.run!==G.run)place(c,s0)}}
-  for(const c of cars)if(c&&c.p.rvn&&rvSeen[c.slot]!==c.p.rvn&&c.p.st==='race'){rvSeen[c.slot]=c.p.rvn;if(c.p.rv){place(c,c.p.rv);c.safe=2}}
+    const s0=G.phase==='lobby'?8:startS();if(G.phase==='lobby'||G.phase==='count'||G.phase==='race')for(const c of cars)if(c){if(c.ctl||c.run!==runId(c.p))place(c,s0)}}
+  for(const c of cars)if(c&&c.p.rvn&&rvSeen[c.slot]!==c.p.rvn&&c.p.st==='race'){rvSeen[c.slot]=c.p.rvn;if(c.p.rv){place(c,c.p.rv);c.safe=2;if(c.ctl==='me')say('Back in!','You respawned at the checkpoint',1300)}}
 }
 function fire(c){const k=c.item;if(!k||c.fell||c.spin>0)return;c.item=0;
   if(k===3){c.boost=2.2;fx('boost',c.x,c.y,c.z);return}if(k===5){c.big=6;fx('boost',c.x,c.y,c.z);return}
@@ -108,6 +109,7 @@ function event(d){const c=cars[d.slot];
     const m=d.k===1?rocketMesh():mineMesh();scene.add(m);shots.push({k:d.k,slot:d.slot,s:+d.s||0,lat:+d.lat||0,t:+d.t||0,id:d.id,m,s0:+d.s||0});noise(d.k===1?500:200,.25,90)}
   if(d.e==='box')taken[d.b]=time+4;
   if(d.e==='boom'){const i=shots.findIndex(s=>s.id===d.id);if(i>=0){const s=shots[i];fx('boom',s.m.position.x,s.m.position.y,s.m.position.z);scene.remove(s.m);shots.splice(i,1)}}
+  if(d.e==='cp'&&c){if(c.ctl==='me'){say('+'+CP_PTS,'Checkpoint '+(d.n|0),1200);noise(700,.25,1400,'square')}else feed(c.name+' +'+CP_PTS)}
   if(d.e==='dead'&&c){fx('boom',c.g.position.x,c.g.position.y,c.g.position.z);if(d.why==='behind'&&c.ctl)c.fell=2;const n=c.ctl==='me'?'You':c.name;feed({fall:n+' fell off',behind:n+(n==='You'?' were':' was')+' left behind',squash:n+' got squashed',left:n+' dropped out'}[d.why]||'')}}
 function weapons(dt){
   for(const s of [...shots]){const age=time-s.t;if(s.k===1){s.s=s.s0+age*44;const tgt=cars.filter(c=>c&&c.slot!==s.slot&&!c.fell&&c.p.st==='race'&&c.i>s.s-1&&c.i<s.s+40).sort((a,b)=>a.i-b.i)[0];if(tgt)s.lat+=clamp(tgt.lat-s.lat,-9*dt,9*dt)}
@@ -162,7 +164,7 @@ function camera(dt,now){
   if(!T)return;const S=T.S;let p,th,dist=22,hgt=16.5,ahead=10,snap=!focus;
   if(G.phase==='lobby'){const a=now/5000,c=S[18];cam.position.set(c.x+Math.sin(a)*24,15,c.z+Math.cos(a)*24);cam.lookAt(c.x,0,c.z);focus=null;sun.target.position.set(c.x,0,c.z);sun.position.set(c.x+30,60,c.z-20);return}
   if(G.phase==='draft'||G.phase==='podium'&&!cars.some(c=>c&&!c.fell)){const e=ghost?.end||T.end,last=S[Math.max(0,S.length-22)];p=[(e.x+last.x)/2,(e.y+last.y)/2,(e.z+last.z)/2];th=last.th;dist=46;hgt=38;ahead=0}
-  else{const goal=goalOf(),live=cars.filter(c=>c&&(c.p.st!=='dead')&&c.fell!==2&&c.run===G.run);let s=live.length?Math.max(...live.map(c=>Math.min(c.rail>=0?c.rail:c.i+(c.along||0),goal+14))):focusS;
+  else{const goal=goalOf(),live=cars.filter(c=>c&&(c.p.st!=='dead')&&c.fell!==2&&c.run===runId(c.p));let s=live.length?Math.max(...live.map(c=>Math.min(c.rail>=0?c.rail:c.i+(c.along||0),goal+14))):focusS;
     focusS=s;const q=clamp(s-9,0,S.length-1),F=frameAt(S,q);p=F.p.slice();if(S[q|0].loop!==undefined)p[1]=lerp(p[1],S[q|0].y,.5);let sx=0,sz=0;for(let k=-14;k<=22;k+=4){const o=S[clamp(Math.round(s+k),0,S.length-1)];sx+=Math.sin(o.th);sz+=Math.cos(o.th)}th=Math.atan2(sx,sz)}
   if(snap){focus=p.slice();camDir=th}
   const k=1-Math.exp(-5*dt);for(let i=0;i<3;i++)focus[i]+=(p[i]-focus[i])*k;camDir+=(th-camDir)*(1-Math.exp(-2.2*dt));
@@ -217,10 +219,10 @@ function ui(now){
   const ph=G.phase,sec=Math.ceil(G.t/1000);
   if(ph!==lastPhase){const was=lastPhase;lastPhase=ph;uiAt=0;$('nick').blur();
     if(ph==='race'&&was==='count'){say('Go!','',700);noise(500,.3,1000,'square')}if(ph==='count')lastSec=9;
-    if(ph==='draft')say('Build!',G.leg>1?'Fastest picks first':'Checkpoint '+G.leg+' of '+LEGS,1600);
-    if(ph==='result'||ph==='podium'){const w=[...G.players].sort((a,b)=>ph==='podium'?b.pts-a.pts||a.rank-b.rank:a.rank-b.rank)[0],any=ph==='podium'||w?.st==='done',m=w?.id===UID;say(!any?'Everybody crashed!':m?(ph==='podium'?'You are nr 1!':'You win it!'):w.name+(ph==='podium'?' is nr 1!':' was fastest'),ph==='podium'?'with '+w.pts+' points':any?'+'+w.gain+' points':'No points',ph==='podium'?1e9:3600);noise(600,.25,1200,'square')}
+    if(ph==='draft')say('Build!',G.leg>1?'Fastest picks first':'Add the road to checkpoint 1',1600);
+    if(ph==='result'||ph==='podium'){const w=[...G.players].sort((a,b)=>ph==='podium'?b.pts-a.pts||a.rank-b.rank:a.rank-b.rank)[0],any=ph==='podium'||w?.st==='done',m=w?.id===UID;const got=mineP()?.gain||0;say(ph==='podium'?(m?'You are nr 1!':w.name+' is nr 1!'):!any?'Everybody crashed!':m?'You were fastest!':w.name+' was fastest',ph==='podium'?'with '+w.pts+' points':'You got '+got+' points',ph==='podium'?1e9:3600);noise(600,.25,1200,'square')}
     if(was==='podium'||was==='lobby')if(ph==='draft'){}}
-  if(ph==='count'&&sec!==lastSec&&sec<=3&&sec>0){lastSec=sec;say(''+sec,G.final?'Grand final: the whole track, double points':'',1100);noise(400,.2,400,'square')}
+  if(ph==='count'&&sec!==lastSec&&sec<=3&&sec>0){lastSec=sec;say(''+sec,G.leg>=LEGS?'Last race!':G.leg>1?'From the start, through '+G.leg+' checkpoints':'Race to the checkpoint',1100);noise(400,.2,400,'square')}
   if(now>bigT&&$('big').textContent&&net.role!=='wait')$('big').textContent='';
   draftUI();if(now<uiAt)return;uiAt=now+120;
   const racing=ph==='race'||ph==='count',inRace=racing&&me&&me.p.st==='race'&&!me.fell;$('lobby').hidden=!(ph==='lobby'||ph==='podium');document.querySelector('h1').hidden=ph!=='lobby';app.classList.toggle('panel',['lobby','podium','draft'].includes(ph));$('draft').hidden=ph!=='draft';$('pads').hidden=!inRace;
@@ -231,7 +233,7 @@ function ui(now){
   while(bd.children.length>rows.length)bd.lastChild.remove();while(bd.children.length<rows.length){const li=document.createElement('li');li.append(document.createElement('span'),document.createElement('b'));bd.append(li)}
   rows.forEach((p,i)=>{const li=bd.children[i];li.style.setProperty('--c',CSS[p.slot]);li.className=racing&&p.st==='dead'?'dead':'';put(li.firstChild,p.name+(p.id===UID?' (you)':''));put(li.lastChild,ph==='lobby'?'':''+p.pts)});
   const human=G.players.filter(p=>!p.bot).length;
-  put($('info'),now<feedT?feedMsg:ph==='lobby'?'':ph==='podium'?'Final result':G.final?'Grand final':'Checkpoint '+G.leg+' of '+LEGS);
+  put($('info'),now<feedT?feedMsg:ph==='lobby'?'':ph==='podium'?'Final result':(ph==='draft'?'Build ':'Race ')+G.leg+' of '+LEGS);
   $('start').disabled=net.role==='wait';put($('start'),ph==='podium'?'Play again':'Start');
   if(!$('status').textContent.startsWith('http'))put($('status'),net.role==='wait'?'Connecting…':!mineP()?'All 6 seats are taken, you are watching':!net.online?'No connection to other players, bots will race you':human<2?'Send your friends the link. Alone, you race 3 bots.':human+' of 6 players here. Anyone can start.');
 }
@@ -239,15 +241,15 @@ function ui(now){
 /* ================= loop ================= */
 let last=performance.now(),acc=0,sendAt=0;
 function step(dt){
-  time+=dt;if(!T)return;const race=G.phase==='race',all=cars.filter(c=>c&&c.p.st==='race'&&c.run===G.run);
+  time+=dt;if(!T)return;const race=G.phase==='race',all=cars.filter(c=>c&&c.p.st==='race'&&c.run===runId(c.p));
   for(const c of cars)if(c?.ctl){const on=c.p.st==='race'||c.fell===1;
-    if(race&&on&&c.run===G.run){const inp=c.ctl==='me'?input():botInput(c,T,time);stepCar(c,inp,T,time,dt,all,fx);if(c.ctl==='bot'&&c.item&&time>c.useAt)fire(c)}
+    if(race&&on&&c.run===runId(c.p)){const inp=c.ctl==='me'?input():botInput(c,T,time);stepCar(c,inp,T,time,dt,all,fx);if(c.ctl==='bot'&&c.item&&time>c.useAt)fire(c)}
     else if(race&&c.p.st==='done'||G.phase==='result'&&c.p.st==='done')stepCar(c,{st:0,g:0,b:c.v>.5?1:0},T,time,dt,[],()=>{})}
   if(race||G.phase==='count')weapons(dt)}
 function frame(){const now=performance.now(),dt=Math.min(.1,(now-last)/1000);last=now;
   if(net.role==='host')hostStep(dt,now);else if(G.t>0)G.t=Math.max(0,G.t-dt*1000);
   syncTrack();syncCars();acc+=dt;while(acc>=1/60){step(1/60);acc-=1/60}
-  if(net.role==='client'&&me&&now>sendAt&&['race','count'].includes(G.phase)&&me.run===G.run){sendAt=now+50;net.send({m:'c',c:packCar(me)})}
+  if(net.role==='client'&&me&&now>sendAt&&['race','count'].includes(G.phase)&&me.run===runId(me.p)){sendAt=now+50;net.send({m:'c',c:packCar(me)})}
   for(const g of world.drop)g.position.y+=(0-g.position.y)*(1-Math.exp(-7*dt));
   moveHazards(T,time);drawCars(dt,now);
   for(const p of parts)if(p.visible){p.life-=dt;p.v[1]-=22*dt;p.position.x+=p.v[0]*dt;p.position.y+=p.v[1]*dt;p.position.z+=p.v[2]*dt;p.rotation.x+=dt*9;p.scale.setScalar(Math.max(.01,p.life));if(p.life<=0)p.visible=false}
