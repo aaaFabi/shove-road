@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Shove Road</title>
+<meta name="description" content="Build the track, shove your friends off it. Up to 6 players on one link.">
+<meta name="claude:search" content="Shove Road is a cartoon 3D toy-car party racer for phones. Players take turns adding road pieces such as loops, jumps and hammers, then race to the next checkpoint, bumping rivals off the track and using weapons. Steer, gas and brake buttons. Similar to a Hot Wheels style track builder or a last-car-standing party game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link href="https://fonts.googleapis.com/css2?family=Titan+One&family=Nunito:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<canvas id="cv" aria-label="Race view"></canvas>
+<div id="hud"><ol id="board"></ol><div id="info"></div></div>
+<div id="big" role="status"></div><div id="warn" hidden>Too far behind!</div>
+<div id="pads" hidden>
+<div class="side"><button data-k="l" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 6 12l10 8z"/></svg></button><button data-k="r" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="M8 4l10 8-10 8z"/></svg></button></div>
+<div class="side right"><button data-k="i" id="item" aria-label="Use weapon"><span></span></button><button data-k="b" class="brake">Brake</button><button data-k="g" class="gas">Gas</button></div>
+</div>
+<section id="lobby"><h1>Shove Road</h1><p id="status">Connecting…</p>
+<div class="line"><input id="nick" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Your name"><button id="copy">Copy link</button></div>
+<button id="start" class="main" disabled>Start</button></section>
+<section id="draft" hidden><p id="turn"></p><div id="pot"></div><div id="styles"></div>
+<div class="line"><button id="flip">Flip</button><button id="place" class="main">Place it</button></div></section>
+<script src="three.min.js"></script><script src="peerjs.min.js"></script>
+<script src="track.js"></script><script src="car.js"></script><script src="net.js"></script><script src="game.js"></script>
+</body></html>
