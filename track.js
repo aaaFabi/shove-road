@@ -1,10 +1,10 @@
 // Track: every road piece is turned into samples one metre apart. Physics, bots and meshes all read them.
 const DEG=Math.PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t,ease=t=>t*t*(3-2*t);
 const SURF={
-  classic:{n:'Classic',c:0xff6a13,lip:0xffb37a,line:0xffe2c4,css:'#ff6a13',grip:7,max:24},
+  classic:{n:'Classic',c:0xff6a13,lip:0xffb37a,line:0xffe2c4,css:'#ff6a13',grip:9.5,max:24},
   ice:{n:'Ice',c:0x9fe3ff,lip:0xffffff,line:0xffffff,css:'#9fe3ff',grip:1.35,max:24,acc:.7,brake:.4},
-  mud:{n:'Mud',c:0x8a5a34,lip:0x5f3b20,line:0x6e4526,css:'#8a5a34',grip:2.4,max:16,acc:.8,brake:.8},
-  turbo:{n:'Turbo',c:0x7a35ff,lip:0xff4fc3,line:0x3df0ff,css:'#7a35ff',grip:4.5,max:33}};
+  mud:{n:'Mud',c:0x8a5a34,lip:0x5f3b20,line:0x6e4526,css:'#8a5a34',grip:3.2,max:16,acc:.8,brake:.8},
+  turbo:{n:'Turbo',c:0x7a35ff,lip:0xff4fc3,line:0x3df0ff,css:'#7a35ff',grip:6.5,max:33}};
 // No piece has walls: every edge is open. b.run(length,{turn,y(t),w,gap,roll,hole}) ; b.haz(type,back,lat) ; b.box(back)
 const PIECES={
   straight:{n:'Straight',f(b){b.run(24);b.box(0);b.run(22)}},

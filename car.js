@@ -15,7 +15,7 @@ function carMesh(slot){ // six different toy cars, faces +z, x is the car's left
   for(const x of [-.6,.6]){const e=mesh(new THREE.SphereGeometry(.3,10,8),0xffffff,x,.95,1.55),p=mesh(new THREE.SphereGeometry(.15,8,6),ink,0,0,.2);e.add(p);g.add(e)}
   const hull=new THREE.Mesh(rbox(2.12,1.02,3.42),new THREE.MeshBasicMaterial({color:ink,side:THREE.BackSide}));hull.position.y=.75;g.add(hull);
   return g}
-const newCar=slot=>({slot,x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,i:0,lat:0,rail:-1,v:0,air:0,spin:0,boost:0,big:0,item:0,fell:0,run:-1,hitAt:{},pad:0,ai:{},safe:0,slip:0,goo:0,tesla:0});
+const newCar=slot=>({slot,x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,i:0,lat:0,rail:-1,v:0,air:0,spin:0,boost:0,big:0,item:0,fell:0,run:-1,hitAt:{},pad:0,ai:{},safe:0,slip:0,goo:0,tesla:0,ghost:0});
 function putCar(c,T,s,lat,run){const p=T.S[s];Object.assign(c,newCar(c.slot),{x:p.x+p.r[0]*lat,y:p.y,z:p.z+p.r[2]*lat,yaw:p.th,i:s,lat,run,safe:1.2})}
 function locate(c,S){const d=i=>(S[i].x-c.x)**2+(S[i].z-c.z)**2;let i=c.i;
   while(i<S.length-1&&S[i+1].loop===undefined&&d(i+1)<d(i))i++;while(i>0&&S[i-1].loop===undefined&&d(i-1)<d(i))i--;
@@ -27,10 +27,12 @@ function knock(c,ax,az,up,spin){c.vx+=ax;c.vz+=az;c.vy=Math.max(c.vy,up);if(up>0
 function stepCar(c,inp,T,time,dt,others,fx){
   const S=T.S;if(c.fell===2)return;
   c.spin=Math.max(0,c.spin-dt);c.boost=Math.max(0,c.boost-dt);c.big=Math.max(0,c.big-dt);for(const k of ['safe','slip','goo','tesla'])c[k]=Math.max(0,c[k]-dt);
+  // just respawned: nobody can push this car, and it only turns solid again once it is clear of the others
+  if(c.ghost>0){c.ghost-=dt;if(c.ghost<=0)c.ghost=others.some(o=>o!==c&&!o.fell&&Math.hypot(o.x-c.x,o.z-c.z)<3.4&&Math.abs(o.y-c.y)<3)?.1:0}
   if(c.spin>0)inp={st:0,g:0,b:0};
   if(c.rail>=0){ // inside a loop the car sticks to the road while it is fast enough
     const F=frameAt(S,c.rail);c.v+=((inp.g?16:-3)-(inp.b?25:0)-F.f[1]*9)*dt;c.v=Math.min(c.v,c.boost>0?36:28);c.lat-=inp.st*8*dt;
-    for(const o of others)if(o!==c&&o.rail>=0&&Math.abs(o.rail-c.rail)<3.2&&Math.abs(o.lat-c.lat)<2.6)c.lat+=(c.lat>=o.lat?1:-1)*9*dt; // shoving works in loops too
+    for(const o of others)if(o!==c&&o.rail>=0&&!(c.ghost>0||o.ghost>0)&&Math.abs(o.rail-c.rail)<3.2&&Math.abs(o.lat-c.lat)<2.6)c.lat+=(c.lat>=o.lat?1:-1)*9*dt; // shoving works in loops too
     if(Math.abs(c.lat)>5){const N=frameAt(S,c.rail);c.vx=N.f[0]*c.v*.4+N.r[0]*c.lat;c.vz=N.f[2]*c.v*.4+N.r[2]*c.lat;c.vy=0;c.rail=-1;c.fell=1;fx('fall',c.x,c.y,c.z);return}
     c.rail+=c.v*dt;c.i=Math.floor(c.rail);
     const N=frameAt(S,c.rail);c.x=N.p[0]+N.r[0]*c.lat;c.y=N.p[1]+N.r[1]*c.lat;c.z=N.p[2]+N.r[2]*c.lat;c.yaw=S[c.i].th;c.vx=N.f[0]*c.v;c.vz=N.f[2]*c.v;c.vy=N.f[1]*c.v;
@@ -44,7 +46,7 @@ function stepCar(c,inp,T,time,dt,others,fx){
     if(c.spin<=0){if(inp.g&&vf<max)vf=Math.min(max,vf+acc*dt);if(inp.b)vf=vf>0?Math.max(0,vf-42*(sf.brake||1)*dt):Math.max(-9,vf-16*dt)}
     if(vf>max)vf-=(c.goo>0?60:20)*dt;if(!inp.g&&!inp.b)vf-=vf*.7*dt;vf-=p0.f[1]*7*dt;
     vs*=Math.exp(-(Math.min(c.spin>0?1.2:9,c.slip>0?1.1:9,sf.grip))*dt);
-    c.yaw+=inp.st*2.35*dt*clamp(vf/9,-1,1)*(vf>22?.85:1)*(c.goo>0?.6:1);
+    c.yaw+=inp.st*3.15*dt*clamp(vf/6,-1,1)*(vf>26?.88:1)*(c.goo>0?.6:1);
   }else c.yaw+=inp.st*.9*dt;
   const g1=fx0,g2=fz0; // speed keeps its old direction when the nose turns; only grip pulls it round
   c.vx=g1*vf-g2*vs;c.vz=g2*vf+g1*vs;c.x+=c.vx*dt;c.z+=c.vz*dt;c.v=vf;
@@ -62,16 +64,19 @@ function stepCar(c,inp,T,time,dt,others,fx){
     if(h.k==='peg'){const d=Math.hypot(ds,dl);if(d<R+1&&c.y<P.y+2.5){const n=[ds/(d||1),dl/(d||1)],vn=(c.vx*F1+c.vz*F2)*n[0]+(-c.vx*F2+c.vz*F1)*n[1];if(vn<0){push(-n[0]*vn*1.4+n[0]*2,-n[1]*vn*1.4+n[1]*2,0,0);fx('bump',c.x,c.y,c.z)}}}
     if(h.k==='hammer'){const a=hammerA(h,time);if(Math.abs(ds)<R+1&&Math.abs(c.lat+Math.sin(a)*8)<R+1.6&&c.y-P.y<4){const d=-Math.sign(Math.cos(time*2.1+h.ph))||1;push(-3,d*12,5,.6);c.safe=.8;fx('bonk',c.x,c.y,c.z)}}
     if(h.k==='spin'){const a=spinA(h,time),ux=-Math.sin(a),uy=-Math.cos(a),al=ds*ux+dl*uy,pe=-ds*uy+dl*ux;if(Math.abs(al)<6.6&&Math.abs(pe)<R+.5&&c.y-P.y<2){const w=al>0?1:-1,k=8+Math.abs(al)*1.6;push(uy*w*k,-ux*w*k,4,.6);c.safe=.6;fx('bonk',c.x,c.y,c.z)}}
-    if(h.k==='crush'){const y=crushY(h,time);if(y<2.6&&Math.abs(ds)<2.7&&Math.abs(dl)<3.3){c.flat=1;c.fell=2;fx('squash',c.x,c.y,c.z);return}}
+    if(h.k==='crush'){const y=crushY(h,time);if(y<3.2&&c.y-P.y<y+1.5){ // y-1.5 is the underside of the block
+      if(Math.abs(ds)<1.9&&Math.abs(dl)<2.7){c.flat=1;c.fell=2;fx('squash',c.x,c.y,c.z);return} // really underneath when it comes down
+      const ox=3.2-Math.abs(ds),oy=3.9-Math.abs(dl);if(ox>0&&oy>0){ // touching it from outside: a solid block, just bounce off
+        const al=ox<oy?Math.sign(ds)||1:0,la=al?0:Math.sign(dl)||1,d=al?ox:oy;c.x+=(F1*al-F2*la)*d;c.z+=(F2*al+F1*la)*d;const vn=(c.vx*F1+c.vz*F2)*al+(-c.vx*F2+c.vz*F1)*la;if(vn<0){push(-al*vn*1.3,-la*vn*1.3,0,0);if(vn<-4)fx('bump',c.x,c.y,c.z)}}}}
     if(h.k==='train'){const l=trainL(h,time);if(Math.abs(ds)<R+1.3&&Math.abs(c.lat-l)<TRAIN+.8&&c.y-P.y<3.4){push(0,-27,9,1.6);c.safe=1;c.slip=1;fx('bonk',c.x,c.y,c.z)}}}
   for(const o of others)if(o!==c&&o.tesla>0&&c.safe<=0&&!(c.big>0)&&Math.hypot(o.x-c.x,o.z-c.z)<7.5&&Math.abs(o.y-c.y)<4){c.vx*=.3;c.vz*=.3;c.spin=1;c.safe=1.6;fx('zap',c.x,c.y,c.z)}
   // other cars: each phone works out its own half of the bump. Tyres let go for a moment, so a shove really moves you
-  for(const o of others){if(o===c||o.fell||o.rail>=0||Math.abs(o.y-c.y)>2.2)continue;const dx=c.x-o.x,dz=c.z-o.z,d=Math.hypot(dx,dz)||.01,need=R+RAD*(o.big>0?1.7:1);if(d>=need)continue;
+  for(const o of others){if(o===c||o.fell||o.rail>=0||c.ghost>0||o.ghost>0||Math.abs(o.y-c.y)>2.2)continue;const dx=c.x-o.x,dz=c.z-o.z,d=Math.hypot(dx,dz)||.01,need=R+RAD*(o.big>0?1.7:1);if(d>=need)continue;
     const nx=dx/d,nz=dz/d,mass=o.big>0&&!(c.big>0)?1:c.big>0&&!(o.big>0)?.1:.5;c.x+=nx*(need-d)*mass;c.z+=nz*(need-d)*mass;
     const vn=(o.vx-c.vx)*nx+(o.vz-c.vz)*nz;if(vn>0&&time-(c.hitAt[o.slot]??-9)>.18){c.hitAt[o.slot]=time;c.slip=.4;const j=(vn*1.2+7)*mass*(o.boost>0?1.5:1);c.vx+=nx*j;c.vz+=nz*j;const jo=(vn*1.2+7)*(1-mass)*(c.boost>0?1.5:1);onHit(c,o,-nx*jo,-nz*jo,c.big>0&&!(o.big>0));if(o.big>0&&!(c.big>0))knock(c,nx*9,nz*9,6,.7);fx('bump',(c.x+o.x)/2,c.y+.6,(c.z+o.z)/2)}}
 }
 // whoever notices a contact passes the other half of the bump on, so the rammed car always feels it
-function takeHit(o,from,x,z,big,time){if(time-(o.hitAt[from]??-9)<=.25||o.fell||o.rail>=0)return;o.hitAt[from]=time;o.slip=.4;o.vx+=x;o.vz+=z;if(big)knock(o,0,0,6,.7)}
+function takeHit(o,from,x,z,big,time){if(time-(o.hitAt[from]??-9)<=.25||o.fell||o.rail>=0||o.ghost>0)return;o.hitAt[from]=time;o.slip=.4;o.vx+=x;o.vz+=z;if(big)knock(o,0,0,6,.7)}
 let onHit=()=>{};
 function botInput(c,T,time){
   const S=T.S,A=c.ai,at=k=>S[Math.min(S.length-1,c.i+k)],look=Math.round(7+Math.max(0,c.v)*.35),q=at(look);

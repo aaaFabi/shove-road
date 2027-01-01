@@ -2,7 +2,7 @@
 // and the race goes on. Short hiccups (a glance at a message, a frozen second, weak signal) must never end a connection.
 const hash=s=>{let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h.toString(36)};
 // the version is part of the room name: phones on different versions never meet
-const ROOM='shoveroad-'+hash(location.host+location.pathname.replace(/index\.html$/,''))+'-'+(location.hash.slice(1).replace(/[^a-z0-9]/gi,'')||'main')+'-v6-',SLOTS=3;
+const ROOM='shoveroad-'+hash(location.host+location.pathname.replace(/index\.html$/,''))+'-'+(location.hash.slice(1).replace(/[^a-z0-9]/gi,'')||'main')+'-v7-',SLOTS=3;
 const QUIET=9000,AWAY=5000,PAGE=Math.random().toString(36).slice(2);
 const net={role:'wait',peer:null,conn:null,conns:new Map(),online:false,last:0,slot:-1,hostSlot:-1,weak:false,drops:0,why:'',
   send(m){if(this.role==='host')onMessage(m,UID);else if(this.conn?.open)this.conn.send(m)},

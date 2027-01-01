@@ -78,9 +78,9 @@ function onMessage(d,from){if(!d||typeof d!=='object')return;
     if(d.m==='ev'&&typeof d.e==='string')event(d)}
 }
 const r2=v=>Math.round(v*100)/100;
-function packCar(c){return[c.slot,c.run,r2(c.x),r2(c.y),r2(c.z),r2(c.yaw),r2(c.vx),r2(c.vy),r2(c.vz),c.i,r2(c.rail),r2(c.lat),(c.fell?1:0)|(c.flat?2:0)|(c.air?4:0),r2(c.spin),r2(c.boost),r2(c.big),r2(c.v),r2(c.tesla)]}
-function unpackCar(a){if(a.length!==18||a.some(v=>!Number.isFinite(v))||!CARC[a[0]]||a[9]<0)return;const c=cars[a[0]];if(!c||c.ctl)return;const jump=c.run!==a[1];
-  [,c.run,c.nx,c.ny,c.nz,c.nyaw,c.vx,c.vy,c.vz,c.i,c.rail,c.lat]=a;c.i=c.i|0;c.fell=a[12]&1;c.flat=a[12]&2;c.air=a[12]&4?1:0;[c.spin,c.boost,c.big,c.v,c.tesla]=a.slice(13);c.at=performance.now();if(jump||Math.hypot(c.nx-c.x,c.nz-c.z)>14)Object.assign(c,{x:c.nx,y:c.ny,z:c.nz,yaw:c.nyaw})}
+function packCar(c){return[c.slot,c.run,r2(c.x),r2(c.y),r2(c.z),r2(c.yaw),r2(c.vx),r2(c.vy),r2(c.vz),c.i,r2(c.rail),r2(c.lat),(c.fell?1:0)|(c.flat?2:0)|(c.air?4:0),r2(c.spin),r2(c.boost),r2(c.big),r2(c.v),r2(c.tesla),r2(c.ghost)]}
+function unpackCar(a){if(a.length!==19||a.some(v=>!Number.isFinite(v))||!CARC[a[0]]||a[9]<0)return;const c=cars[a[0]];if(!c||c.ctl)return;const jump=c.run!==a[1];
+  [,c.run,c.nx,c.ny,c.nz,c.nyaw,c.vx,c.vy,c.vz,c.i,c.rail,c.lat]=a;c.i=c.i|0;c.fell=a[12]&1;c.flat=a[12]&2;c.air=a[12]&4?1:0;[c.spin,c.boost,c.big,c.v,c.tesla,c.ghost]=a.slice(13);c.at=performance.now();if(jump||Math.hypot(c.nx-c.x,c.nz-c.z)>14)Object.assign(c,{x:c.nx,y:c.ny,z:c.nz,yaw:c.nyaw})}
 
 /* ================= every phone: cars, weapons, events ================= */
 let trackKey='',world=null,runSeen='',rvSeen={};
@@ -103,7 +103,7 @@ function syncCars(){
   const key=G.phase==='lobby'?'lobby'+G.players.length:G.run+'';
   if(key!==runSeen){runSeen=key;shots.forEach(s=>scene.remove(s.m));shots=[];taken={};rvSeen={};focus=null;
     const s0=G.phase==='lobby'?8:startS();if(G.phase==='lobby'||G.phase==='count'||G.phase==='race')for(const c of cars)if(c){if(c.ctl||c.run!==runId(c.p))place(c,s0)}}
-  for(const c of cars)if(c&&c.p.rvn&&rvSeen[c.slot]!==c.p.rvn&&c.p.st==='race'){rvSeen[c.slot]=c.p.rvn;if(c.p.rv){place(c,c.p.rv);c.safe=2;if(c.ctl==='me')say('Back in!','You respawned at the checkpoint',1300)}}
+  for(const c of cars)if(c&&c.p.rvn&&rvSeen[c.slot]!==c.p.rvn&&c.p.st==='race'){rvSeen[c.slot]=c.p.rvn;if(c.p.rv){place(c,c.p.rv);c.safe=c.ghost=3;if(c.ctl==='me')say('Back in!','Nobody can push you for 3 seconds',1300)}}
 }
 function fire(c){const k=c.item;if(!k||c.fell||c.spin>0)return;c.item=0;
   if(k===3){c.boost=2.2;fx('boost',c.x,c.y,c.z);return}if(k===5){c.big=6;fx('boost',c.x,c.y,c.z);return}if(k===8){c.tesla=4.5;fx('zap',c.x,c.y,c.z);return}
@@ -167,6 +167,7 @@ function drawCars(dt,now){
       if(c.rail>=0&&T){const F=frameAt(T.S,c.rail+c.v*age);[x,y,z]=F.p.map((v,k)=>v+F.r[k]*c.lat)}
       const k=1-Math.exp(-14*dt);c.x+=(x-c.x)*k;c.y+=(y-c.y)*k;c.z+=(z-c.z)*k;c.yaw+=Math.atan2(Math.sin(c.nyaw-c.yaw),Math.cos(c.nyaw-c.yaw))*k}
     const racing=['race','count'].includes(G.phase),g=c.g;g.visible=c.fell!==2&&!(racing&&c.p.st==='dead'&&!c.fell&&!c.flat)&&!(G.phase==='draft')||!!c.flat&&racing;
+    if(c.ghost>0&&!c.fell&&(now/110|0)%2)g.visible=false;
     let up=[0,1,0],f=[Math.sin(c.yaw),0,Math.cos(c.yaw)];
     if(T&&c.rail>=0){const F=frameAt(T.S,c.rail);up=F.u;f=F.f}else if(T&&!c.air&&!c.fell&&T.S[c.i])up=T.S[c.i].u;
     c.up.lerp(new V3(...up),1-Math.exp(-(c.rail>=0?60:12)*dt)).normalize();
@@ -261,7 +262,7 @@ function ui(now){
   const bd=$('board'),rows=ph==='race'?[...G.players].sort((a,b)=>(a.st==='done'?a.rank-900:a.st==='dead'?900:-(cars[a.slot]?.i||0))-(b.st==='done'?b.rank-900:b.st==='dead'?900:-(cars[b.slot]?.i||0))):[...G.players].sort((a,b)=>b.pts-a.pts);
   while(bd.children.length>rows.length)bd.lastChild.remove();while(bd.children.length<rows.length){const li=document.createElement('li');li.append(document.createElement('span'),document.createElement('b'));bd.append(li)}
   rows.forEach((p,i)=>{const li=bd.children[i];li.style.setProperty('--c',CSS[p.slot]);li.className=racing&&p.st==='dead'?'dead':'';put(li.firstChild,p.name+(p.id===UID?' (you)':''));put(li.lastChild,ph==='lobby'?'':''+p.pts)});
-  put($('ver'),'Version 6'+(crash?', error: '+crash:'')+(net.drops?', reconnected '+net.drops+'× ('+net.why+')':net.why?' ('+net.why+')':''));
+  put($('ver'),'Version 7'+(crash?', error: '+crash:'')+(net.drops?', reconnected '+net.drops+'× ('+net.why+')':net.why?' ('+net.why+')':''));
   const human=G.players.filter(p=>!p.bot).length;
   put($('info'),net.role==='wait'&&ph!=='lobby'?'Reconnecting…':net.away?'Host is away for a moment…':G.hold>0?'Back in a second…':net.weak?'Weak signal…':now<feedT?feedMsg:ph==='lobby'?'':ph==='podium'?'Final result':(ph==='draft'?'Build ':'Race ')+G.leg+' of '+LEGS);
   $('start').disabled=net.role==='wait';put($('start'),ph==='podium'?'Play again':'Start');
