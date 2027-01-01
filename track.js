@@ -97,7 +97,7 @@ const crushY=(h,T)=>{const t=(((T+h.ph)%3.2)+3.2)%3.2;return t<.25?lerp(5.5,1.5,
 // the train runs from the right edge of its rails to the left, then waits
 const trainL=(h,T)=>{const t=(((T+h.ph)%5.5)+5.5)%5.5;return 62-t*32},TRAIN=9;
 const hammerA=(h,T)=>1.05*Math.sin(T*2.1+h.ph),spinA=(h,T)=>T*1.7+h.ph;
-function moveHazards(T,time){for(const h of T.haz){if(!h.mv)continue;if(h.k==='hammer')h.mv.rotation.z=hammerA(h,time);else if(h.k==='spin')h.mv.rotation.y=spinA(h,time);else if(h.k==='crush')h.mv.position.y=crushY(h,time);else if(h.k==='train'){const l=trainL(h,time);h.mv.position.x=-l;h.mv.visible=Math.abs(l)<46;const on=l>-12&&l<62&&(l<50||1)&&(time*4|0)%2;for(const [i,m] of h.lamps.entries())m.material.color.setHex(l>-12&&(on?i:!i)?0xff2030:0x5a1015)}}}
+function moveHazards(T,time){for(const h of T.haz){if(!h.mv)continue;if(h.k==='hammer')h.mv.rotation.z=hammerA(h,time);else if(h.k==='spin')h.mv.rotation.y=spinA(h,time);else if(h.k==='crush')h.mv.position.y=crushY(h,time);else if(h.k==='train'){const l=trainL(h,time);h.mv.position.x=-l;h.mv.visible=Math.abs(l)<46;const on=l>-12&&l<62&&(l<50||1)&&(time*4|0)%2;for(const [i,m] of (h.lamps||[]).entries())m.material.color.setHex(l>-12&&(on?i:!i)?0xff2030:0x5a1015)}}}
 function icon(shape){ // side view for heights, plan view for corners and hazards
   const T=makeSamples([[shape,'classic',0]]),side=['hill','jump','drop','loop','cork'].includes(shape);let pts=T.S.map(p=>side?[p.z,-p.y*1.6]:[p.z,-p.x]),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
   const x0=Math.min(...xs)-6,x1=Math.max(...xs)+6,y0=Math.min(...ys)-9,y1=Math.max(...ys)+9;let d='',up=true;T.S.forEach((p,i)=>{if(p.gap){up=true;return}d+=(up?'M':'L')+pts[i].map(v=>v.toFixed(1));up=false});

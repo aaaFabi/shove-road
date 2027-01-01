@@ -1,10 +1,10 @@
 const $=i=>document.getElementById(i),MAXP=6,LEGS=5,PICKS=5,DIE=46,CP_PTS=10;
 const safe=f=>{try{return f()}catch{}},clean=s=>String(s??'').replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu,'').trim().slice(0,12);
-const UID=safe(()=>sessionStorage.uid)||Math.random().toString(36).slice(2,12);safe(()=>sessionStorage.uid=UID);
+let UID=safe(()=>sessionStorage.uid)||Math.random().toString(36).slice(2,12);safe(()=>sessionStorage.uid=UID);
 let nick=clean(safe(()=>localStorage.shoveName))||'Player '+(10+Math.random()*89|0),hostId=null;
 const BOTN=['Rusty','Turbo Tina','Bolt','Dozer','Zippy','Clunk'];
 // G is the shared game. Only the host changes it; everyone else gets copies.
-let G={phase:'lobby',t:0,players:[],track:[['cp','classic',0]],leg:0,from:0,run:0,order:[],pot:[],turn:0,n:0};
+let G={phase:'lobby',t:0,players:[],track:[['cp','classic',0]],leg:0,from:0,run:0,order:[],pot:[],turn:0,n:0,hold:0};
 let T=null,time=0,cars=[],shots=[],taken={},me=null;
 // a car's data only counts for the life it belongs to: this race plus how often the player has respawned
 const runId=p=>G.run*1000+(p.rvn||0);
@@ -13,14 +13,16 @@ const mineP=()=>G.players.find(p=>p.id===UID),shuffle=a=>{for(let i=a.length;i>1
 /* ================= host: rules of the match ================= */
 let dirty=true,castAt=0,snapAt=0,doneN=0,deadN=0,lead=0,firstDone=0,cpAt=0,ev=0;
 const touch=()=>{dirty=true};
-function becomeHost(){net.role='host';hostId=UID;net.last=0;const mid=G.players.length>0;
-  for(const p of G.players)p.off=!p.bot&&p.id!==UID;join(UID,nick);
-  if(mid&&['race','count'].includes(G.phase)){for(const p of G.players)p.pts-=p.gain||0;startRun(7000)}else if(G.phase==='draft')G.t=15000;touch()}
+function becomeHost(){net.role='host';hostId=UID;net.away=false;const mid=G.players.length>0,now=performance.now();
+  for(const p of G.players)if(!p.bot&&p.id!==UID&&!p.off){p.off=1;p.offT=now}join(UID,nick);
+  if(mid&&G.phase==='race'){ // take over the running race exactly where it is, after a short pause for the others to reconnect
+    G.hold=3500;const P=G.players;cpAt=Math.max(0,...P.map(p=>p.cp||0));doneN=P.filter(p=>p.st==='done').length;deadN=P.filter(p=>p.st==='dead').length;firstDone=doneN?time:0;lead=Math.max(0,...P.filter(p=>p.st==='race'&&cars[p.slot]).map(p=>cars[p.slot].i));for(const p of P)revived[p.id]=time}
+  else if(G.phase==='count'){G.t=Math.max(G.t,4000);time=-G.t/1000}else if(G.phase==='draft')turnTime();touch()}
 function join(id,name){let p=G.players.find(p=>p.id===id);if(p){p.off=0;p.name=clean(name)||p.name;return}
   if(G.players.length>=MAXP){const b=G.players.findIndex(p=>p.bot);if(b<0)return;G.players.splice(b,1)}
   const slot=[0,1,2,3,4,5].find(s=>!G.players.some(p=>p.slot===s));G.players.push({id,name:clean(name)||'Player',slot,pts:0,st:'wait',rank:99,rv:0});}
 function joined(id,name){join(id,name);touch();net.conns.get(id)?.send({m:'g',g:G,h:UID})}
-function left(id){const p=G.players.find(p=>p.id===id);if(!p)return;p.off=1;p.offT=performance.now();if(G.phase==='lobby')G.players=G.players.filter(q=>q!==p);else if(p.st==='race'&&G.phase==='race')kill(p,'left');touch()}
+function left(id){const p=G.players.find(p=>p.id===id);if(!p)return;p.off=1;p.offT=performance.now();if(G.phase==='lobby')G.players=G.players.filter(q=>q!==p);touch()} // a racer gets a few seconds to come back, see hostStep
 function startMatch(){
   G.players=G.players.filter(p=>!p.bot&&!p.off);const humans=G.players.length;
   if(humans<2)for(let k=0;k<3;k++){const slot=[0,1,2,3,4,5].find(s=>!G.players.some(p=>p.slot===s));G.players.push({id:'~'+slot,bot:1,name:BOTN[slot],slot,pts:0,rv:0})}
@@ -42,12 +44,14 @@ function finish(p){if(p.st!=='race')return;p.st='done';p.rank=++doneN;if(!firstD
 function endRun(){const last=G.leg>=LEGS;G.phase=last?'podium':'result';G.t=last?0:4500;touch()}
 const goalOf=()=>T.cps.at(-1),startS=()=>T.cps[0];
 function hostStep(dt,now){
-  if(G.t>0)G.t=Math.max(0,G.t-dt*1000);
+  const hold=G.hold>0;if(hold){G.hold=Math.max(0,G.hold-dt*1000);const all=!G.players.some(p=>p.off&&now-p.offT<3000);if(all&&G.hold>1200)G.hold=1200;if(!G.hold)touch()}
+  if(G.t>0&&!hold)G.t=Math.max(0,G.t-dt*1000);
+  if(G.phase==='race'&&!hold)for(const p of G.players)if(p.off&&!p.bot&&p.st==='race'&&now-p.offT>5000)kill(p,'left');
   const gone=G.players.filter(p=>p.off&&!p.bot&&now-(p.offT||now)>25000);if(gone.length){G.players=G.players.filter(p=>!gone.includes(p));if(G.phase==='draft'){const cur=G.order[G.turn%G.order.length];G.order=G.order.filter(id=>G.players.some(p=>p.id===id));if(cur){const i=G.order.indexOf(cur);while(G.order.length&&i>=0&&G.turn%G.order.length!==i&&G.turn<G.picks-1)G.turn++}turnTime()}touch()}
   if(G.phase==='draft'&&!G.t){const i=Math.random()*G.pot.length|0,s=picker()?.bot?['classic','classic','ice','mud','turbo'][Math.random()*5|0]:'classic';pick(i,s,Math.random()<.5?1:0)}
   else if(G.phase==='count'&&!G.t){G.phase='race';time=0;touch()}
   else if(G.phase==='result'&&!G.t){startDraft()}
-  else if(G.phase==='race'&&T){
+  else if(G.phase==='race'&&T&&!hold){
     const goal=goalOf(),run=G.players.filter(p=>p.st==='race'),pos=p=>{const c=cars[p.slot];return c&&c.run===runId(p)?c.i:null};
     for(const p of run){const c=cars[p.slot],s=pos(p);if(s===null){if(time>(revived[p.id]??0)+6)kill(p,'left');continue}if(c.fell)kill(p,c.flat?'squash':'fall');else{while(p.cp+1<T.cps.length&&s>=T.cps[p.cp+1]){p.cp++;p.pts+=CP_PTS;p.gain+=CP_PTS;cast({m:'ev',e:'cp',slot:p.slot,n:p.cp});touch()}if(s>=goal)finish(p)}lead=Math.max(lead,Math.min(s,goal))}
     for(const p of run)if(p.st==='race'&&pos(p)!==null&&lead-pos(p)>DIE)kill(p,'behind');
@@ -68,7 +72,8 @@ function onMessage(d,from){if(!d||typeof d!=='object')return;
     if(d.m==='ev'&&d.slot===p.slot&&['fire','box','boom','bump'].includes(d.e)){d.id??=0;net.cast(d,from);if(from!==UID)event(d)}
     if(d.m==='pick'&&G.phase==='draft'&&picker()===p&&d.turn===G.turn)pick(d.i|0,d.surf,d.flip);
   }else{
-    if(d.m==='g'){hostId=d.h;G=d.g;if(d.time!==undefined&&Math.abs(d.time-time)>.4)time=d.time}
+    if(d.m==='away'){net.away=!!d.on;return}
+    if(d.m==='g'){net.away=false;hostId=d.h;G=d.g;if(d.time!==undefined&&Math.abs(d.time-time)>.4)time=d.time}
     if(d.m==='s'){const e=d.time-time;time+=Math.abs(e)>.4?e:e*.1;for(const c of d.c)if(cars[c[0]]?.ctl!=='me')unpackCar(c)}
     if(d.m==='ev'&&typeof d.e==='string')event(d)}
 }
@@ -82,7 +87,7 @@ let trackKey='',world=null,runSeen='',rvSeen={};
 function syncTrack(){const key=JSON.stringify(G.track);if(key===trackKey)return;
   const old=T,oldKeys=world?.keys||[];T=makeSamples(G.track);const keys=G.track.map(p=>p.join());const same=oldKeys.every((k,i)=>k===keys[i]);
   if(!world||!same){if(world){scene.remove(world.g);dispose(world.g)}world={g:new THREE.Group(),keys:[],drop:[]};scene.add(world.g)}
-  else{T.haz.forEach((h,i)=>h.mv=old.haz[i]?.mv);T.boxes.forEach((b,i)=>b.m=old.boxes[i]?.m)}
+  else{T.haz.forEach((h,i)=>{h.mv=old.haz[i]?.mv;h.lamps=old.haz[i]?.lamps});T.boxes.forEach((b,i)=>b.m=old.boxes[i]?.m)}
   for(let k=world.keys.length;k<keys.length;k++){const g=buildPiece(T,k);g.position.y=k?16:0;world.g.add(g);world.drop.push(g);if(k)noise(300,.12,120)}
   world.keys=keys;trackKey=key}
 const dispose=o=>o.traverse(m=>m.geometry?.dispose());
@@ -256,8 +261,9 @@ function ui(now){
   const bd=$('board'),rows=ph==='race'?[...G.players].sort((a,b)=>(a.st==='done'?a.rank-900:a.st==='dead'?900:-(cars[a.slot]?.i||0))-(b.st==='done'?b.rank-900:b.st==='dead'?900:-(cars[b.slot]?.i||0))):[...G.players].sort((a,b)=>b.pts-a.pts);
   while(bd.children.length>rows.length)bd.lastChild.remove();while(bd.children.length<rows.length){const li=document.createElement('li');li.append(document.createElement('span'),document.createElement('b'));bd.append(li)}
   rows.forEach((p,i)=>{const li=bd.children[i];li.style.setProperty('--c',CSS[p.slot]);li.className=racing&&p.st==='dead'?'dead':'';put(li.firstChild,p.name+(p.id===UID?' (you)':''));put(li.lastChild,ph==='lobby'?'':''+p.pts)});
+  put($('ver'),'Version 6'+(crash?', error: '+crash:'')+(net.drops?', reconnected '+net.drops+'× ('+net.why+')':net.why?' ('+net.why+')':''));
   const human=G.players.filter(p=>!p.bot).length;
-  put($('info'),now<feedT?feedMsg:ph==='lobby'?'':ph==='podium'?'Final result':(ph==='draft'?'Build ':'Race ')+G.leg+' of '+LEGS);
+  put($('info'),net.role==='wait'&&ph!=='lobby'?'Reconnecting…':net.away?'Host is away for a moment…':G.hold>0?'Back in a second…':net.weak?'Weak signal…':now<feedT?feedMsg:ph==='lobby'?'':ph==='podium'?'Final result':(ph==='draft'?'Build ':'Race ')+G.leg+' of '+LEGS);
   $('start').disabled=net.role==='wait';put($('start'),ph==='podium'?'Play again':'Start');
   if(!$('status').textContent.startsWith('http'))put($('status'),net.role==='wait'?'Connecting…':!mineP()?'All 6 seats are taken, you are watching':!net.online?'No connection to other players, bots will race you':human<2?'Send your friends the link. Alone, you race 3 bots.':human+' of 6 players here. Anyone can start.');
 }
@@ -265,18 +271,21 @@ function ui(now){
 /* ================= loop ================= */
 let last=performance.now(),acc=0,sendAt=0;
 function step(dt){
+  if(G.hold>0||net.role==='wait'||net.away)return; // everybody waits together while the game changes hands
   time+=dt;if(!T)return;const race=G.phase==='race',all=cars.filter(c=>c&&c.p.st==='race'&&c.run===runId(c.p));
   for(const c of cars)if(c?.ctl){const on=c.p.st==='race'||c.fell===1;
     if(race&&on&&c.run===runId(c.p)){const inp=c.ctl==='me'?input():botInput(c,T,time);stepCar(c,inp,T,time,dt,all,fx);if(c.ctl==='bot'&&c.item&&time>c.useAt)fire(c)}
     else if(race&&c.p.st==='done'||G.phase==='result'&&c.p.st==='done')stepCar(c,{st:0,g:0,b:c.v>.5?1:0},T,time,dt,[],()=>{})}
   if(race||G.phase==='count')weapons(dt)}
-function frame(){const now=performance.now(),dt=Math.min(.1,(now-last)/1000);last=now;
-  if(net.role==='host')hostStep(dt,now);else if(G.t>0)G.t=Math.max(0,G.t-dt*1000);
+let crash='';
+function frame(){requestAnimationFrame(frame);try{play()}catch(e){if(!crash)console.error(e);crash=String(e?.message||e).slice(0,80);acc=0}} // one bad frame must never stop the game
+function play(){const now=performance.now(),dt=Math.min(.1,(now-last)/1000);last=now;
+  if(net.role==='host')hostStep(dt,now);else if(G.hold>0)G.hold=Math.max(0,G.hold-dt*1000);else if(G.t>0&&net.role==='client'&&!net.away)G.t=Math.max(0,G.t-dt*1000);
   syncTrack();syncCars();acc+=dt;while(acc>=1/60){step(1/60);acc-=1/60}
   if(net.role==='client'&&me&&now>sendAt&&['race','count'].includes(G.phase)&&me.run===runId(me.p)){sendAt=now+50;net.send({m:'c',c:packCar(me)})}
   for(const g of world.drop)g.position.y+=(0-g.position.y)*(1-Math.exp(-7*dt));
   moveHazards(T,time);drawCars(dt,now);
   for(const p of parts)if(p.visible){p.life-=dt;p.v[1]-=22*dt;p.position.x+=p.v[0]*dt;p.position.y+=p.v[1]*dt;p.position.z+=p.v[2]*dt;p.rotation.x+=dt*9;p.scale.setScalar(Math.max(.01,p.life));if(p.life<=0)p.visible=false}
   camera(dt,now);shiftView(dt);if(eng){const on=G.phase==='race'&&me&&me.p.st==='race'&&!me.fell;eng.o.frequency.setTargetAtTime(55+Math.abs(me?.v||0)*5,ac.currentTime,.05);eng.g.gain.setTargetAtTime(on?.035:0,ac.currentTime,.1)}
-  ui(now);ren.render(scene,cam);requestAnimationFrame(frame)}
+  ui(now);ren.render(scene,cam)}
 findGame();requestAnimationFrame(frame);
